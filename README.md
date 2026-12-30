@@ -2,7 +2,7 @@
 
 Repository: https://github.com/nemudry1337/SlimeOS-Desktop
 
-Version **Release 2.0 Desktop** · 2026-12-30 · build 78
+Version **Release 2.0 Desktop** · 2026-12-30 · build 80
 
 ## Desktop Edition
 - The whole system is stored on the computer's own drive (`/SlimeOS.lua` and `/System Folder/`). No floppy disk is required.
