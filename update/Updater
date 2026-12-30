@@ -1,0 +1,310 @@
+-- SlimeOS Desktop System Update
+-- Desktop edition: the system is always stored on the computer's own drive.
+
+local DEFAULT_SERVER = "https://raw.githubusercontent.com/nemudry1337/SlimeOS-Desktop/main/update/"
+local UPDATE_ROOT = ".slimeos/update"
+local NEW_DIR = UPDATE_ROOT .. "/new"
+local PREV_DIR = UPDATE_ROOT .. "/previous"
+local JOURNAL = UPDATE_ROOT .. "/journal"
+local FILES = {
+  { "Finder", "System Folder/Finder" },
+  { "Imagewriter", "System Folder/Imagewriter" },
+  { "Updater", "System Folder/System Update" },
+  { "System", "System Folder/System" },
+  { "Loader", "SlimeOS.lua" },
+}
+-- SlimeOS Desktop is installed only on the computer's internal drive.
+local TARGET = ""
+
+local function adler32(data)
+  local a, b = 1, 0
+  for i = 1, #data do
+    a = (a + string.byte(data, i)) % 65521
+    b = (b + a) % 65521
+  end
+  return b * 65536 + a
+end
+
+local function readFile(path)
+  if not fs.exists(path) or fs.isDir(path) then return nil end
+  local handle = fs.open(path, "rb")
+  if not handle then return nil end
+  local data = handle.readAll()
+  handle.close()
+  return data
+end
+
+local function writeFile(path, data)
+  local dir = fs.getDir(path)
+  if dir ~= "" and not fs.exists(dir) then fs.makeDir(dir) end
+  local handle, err = fs.open(path, "wb")
+  if not handle then error("Cannot write " .. path .. ": " .. tostring(err), 0) end
+  handle.write(data)
+  handle.close()
+end
+
+local function verifyFile(path, size, sum)
+  local data = readFile(path)
+  return data ~= nil and #data == size and adler32(data) == sum
+end
+
+local function say(text)
+  print(text)
+end
+
+local function freeSpace(path)
+  local value = fs.getFreeSpace(path)
+  return type(value) == "number" and value or math.huge
+end
+
+local function ask(question)
+  write(question .. " (y/n) ")
+  while true do
+    local _, char = os.pullEvent("char")
+    char = char:lower()
+    if char == "y" or char == "n" then
+      print(char)
+      return char == "y"
+    end
+  end
+end
+
+local function waitKey()
+  print("")
+  print("Press any key...")
+  os.pullEvent("key")
+end
+
+local function installedVersion()
+  local handle = fs.open(fs.combine(TARGET, "System Folder/System"), "r")
+  if not handle then return 0, "unknown" end
+  local firstLine = handle.readLine() or ""
+  handle.close()
+  local version, build = firstLine:match("^%-%- SlimeOS System (.-) build (%d+)$")
+  if build then return tonumber(build), version end
+  return 0, "earlier version"
+end
+
+local function restorePrevious()
+  local journal = readFile(JOURNAL)
+  if not journal then return true end
+  local failed = {}
+  for _, entry in ipairs(FILES) do
+    local state = journal:match("\n" .. entry[1] .. " (%d)") or journal:match("^" .. entry[1] .. " (%d)")
+    local target = fs.combine(TARGET, entry[2])
+    local ok, err = pcall(function()
+      if state == "1" then
+        local backup = PREV_DIR .. "/" .. entry[1]
+        if fs.exists(backup) then
+          if fs.exists(target) then fs.delete(target) end
+          fs.copy(backup, target)
+          if fs.getSize(target) ~= fs.getSize(backup) then error("copy is incomplete", 0) end
+        elseif not fs.exists(target) then
+          error("file and its backup copy are missing", 0)
+        end
+      elseif state == "0" and fs.exists(target) then
+        fs.delete(target)
+      end
+    end)
+    if not ok then failed[#failed + 1] = entry[2] .. " (" .. tostring(err) .. ")" end
+  end
+  if #failed == 0 then fs.delete(JOURNAL) end
+  return #failed == 0, failed
+end
+
+local function download(server, name)
+  local response, err = http.get(server .. name .. "?t=" .. os.epoch("utc"), nil, true)
+  if not response then error("Cannot download " .. name .. ": " .. tostring(err), 0) end
+  local code = response.getResponseCode and response.getResponseCode() or 200
+  local data = response.readAll()
+  response.close()
+  if code ~= 200 or not data then error("Cannot download " .. name .. " (HTTP " .. tostring(code) .. ")", 0) end
+  return data
+end
+
+local function parseManifest(text)
+  local manifest = { files = {} }
+  for line in text:gmatch("[^\r\n]+") do
+    local key, value = line:match("^(%S+)%s*(.*)$")
+    if key == "slimeos-update" then
+      manifest.format = tonumber(value)
+    elseif key == "build" then
+      manifest.build = tonumber(value)
+    elseif key == "version" then
+      manifest.version = value
+    elseif key == "file" then
+      local name, size, sum = value:match("^(%S+) (%d+) (%d+)$")
+      if name then manifest.files[name] = { size = tonumber(size), sum = tonumber(sum) } end
+    end
+  end
+  if manifest.format ~= 1 or not manifest.build or not manifest.version or manifest.version == "" then
+    error("The update server sent an unreadable manifest.", 0)
+  end
+  for _, entry in ipairs(FILES) do
+    local info = manifest.files[entry[1]]
+    if not info or info.size < 1 or info.size > 200000 then
+      error("The update manifest is incomplete (" .. entry[1] .. ").", 0)
+    end
+  end
+  return manifest
+end
+
+local function main()
+  say("SlimeOS Desktop System Update")
+  say("-----------------------------")
+  if fs.exists(JOURNAL) then
+    say("A previous update did not finish.")
+    if ask("Put the previous System files back?") then
+      local ok, failed = restorePrevious()
+      if ok then
+        say("Previous files restored.")
+      else
+        say("Could not restore:")
+        for _, item in ipairs(failed) do say(" " .. item) end
+        say("Copies are in /" .. PREV_DIR)
+      end
+      waitKey()
+      return
+    else
+      fs.delete(JOURNAL)
+    end
+  end
+
+  local build, version = installedVersion()
+  say("Installed: " .. version .. (build > 0 and (" (build " .. build .. ")") or ""))
+  local server = DEFAULT_SERVER
+  local savedServer = readFile(fs.combine(TARGET, "System Folder/Update Server"))
+  if savedServer and savedServer:match("^https?://") and not savedServer:find("YOUR_USER", 1, true) then
+    server = savedServer:match("^(%S+)")
+  end
+  if not server:match("/$") then server = server .. "/" end
+  if not http then
+    say("HTTP is turned off on this server or computer.")
+    waitKey()
+    return
+  end
+  say("Server: " .. server)
+  local allowed, reason = http.checkURL(server .. "manifest")
+  if not allowed then
+    say("This address is not allowed: " .. tostring(reason))
+    waitKey()
+    return
+  end
+  say("Checking for updates...")
+  local manifest = parseManifest(download(server, "manifest"))
+  if manifest.build <= build then
+    say("Your System software is up to date.")
+    waitKey()
+    return
+  end
+
+  local totalSize, plan, maxDelta = 0, {}, 0
+  for _, entry in ipairs(FILES) do
+    local info = manifest.files[entry[1]]
+    local target = fs.combine(TARGET, entry[2])
+    local hadSize = fs.exists(target) and not fs.isDir(target) and fs.getSize(target) or 0
+    totalSize = totalSize + info.size
+    local delta = info.size - hadSize
+    if delta > maxDelta then maxDelta = delta end
+    plan[#plan + 1] = { name = entry[1], target = target, info = info, had = fs.exists(target) }
+  end
+  say("")
+  say("New: " .. manifest.version .. " (build " .. manifest.build .. "), " .. math.ceil(totalSize / 1024) .. " KB")
+  if not ask("Download and install it?") then return end
+  if freeSpace("") < totalSize * 2 + 8192 then
+    error("Not enough free space on the computer's drive.", 0)
+  end
+  if freeSpace(TARGET) < maxDelta + 256 then
+    error("Not enough free space on the computer's drive.", 0)
+  end
+
+  fs.delete(NEW_DIR)
+  fs.makeDir(NEW_DIR)
+  for index, item in ipairs(plan) do
+    write("Downloading " .. item.name .. " (" .. index .. "/" .. #plan .. ")... ")
+    local data = download(server, item.name)
+    if #data ~= item.info.size or adler32(data) ~= item.info.sum then
+      error(item.name .. " arrived damaged or the server is still updating. Try again later.", 0)
+    end
+    writeFile(NEW_DIR .. "/" .. item.name, data)
+    if not verifyFile(NEW_DIR .. "/" .. item.name, item.info.size, item.info.sum) then
+      error("Cannot save " .. item.name .. " on the computer's drive.", 0)
+    end
+    print("ok")
+  end
+
+  say("Installing...")
+  fs.delete(PREV_DIR)
+  fs.makeDir(PREV_DIR)
+  local journalLines = {}
+  for _, item in ipairs(plan) do
+    journalLines[#journalLines + 1] = item.name .. " " .. (item.had and "1" or "0")
+  end
+  writeFile(JOURNAL, table.concat(journalLines, "\n") .. "\n")
+  local ok, err = pcall(function()
+    for _, item in ipairs(plan) do
+      if item.had then
+        local staging = PREV_DIR .. "/" .. item.name .. ".tmp"
+        fs.copy(item.target, staging)
+        if fs.getSize(staging) ~= fs.getSize(item.target) then error("Cannot back up " .. item.name, 0) end
+        fs.move(staging, PREV_DIR .. "/" .. item.name)
+      end
+    end
+    for _, item in ipairs(plan) do
+      local dir = fs.getDir(item.target)
+      if dir ~= "" and not fs.exists(dir) then fs.makeDir(dir) end
+      if fs.exists(item.target) then fs.delete(item.target) end
+      fs.copy(NEW_DIR .. "/" .. item.name, item.target)
+      if not verifyFile(item.target, item.info.size, item.info.sum) then
+        error("Verification failed: " .. item.name, 0)
+      end
+    end
+  end)
+  if not ok then
+    say("Update failed: " .. tostring(err))
+    local restored, failed = restorePrevious()
+    if restored then
+      say("The previous System software was put back.")
+    else
+      say("Could not put back everything:")
+      for _, item in ipairs(failed) do say(" " .. item) end
+      say("Copies of the old files are in /" .. PREV_DIR)
+    end
+    waitKey()
+    return
+  end
+
+  -- Desktop edition never boots from a floppy disk: retire the old floppy boot loader.
+  local bootPath = fs.combine(TARGET, "SlimeOS_Boot.lua")
+  if fs.exists(bootPath) and not fs.isDir(bootPath) then pcall(fs.delete, bootPath) end
+  local startupPath = fs.combine(TARGET, "startup.lua")
+  local startupData = readFile(startupPath)
+  if startupData and startupData:find("SlimeOS_Boot.lua", 1, true) then
+    local migrated = startupData:gsub("SlimeOS_Boot%.lua", "SlimeOS.lua")
+    migrated = migrated:gsub("SlimeOS floppy startup", "SlimeOS Desktop startup")
+    pcall(writeFile, startupPath, migrated)
+  end
+
+  fs.delete(JOURNAL)
+  for _, obsolete in ipairs({ ".slimeos/System.pack.lua", ".slimeos/Finder.pack.lua", ".slimeos/lib" }) do
+    local path = fs.combine(TARGET, obsolete)
+    if fs.exists(path) then pcall(fs.delete, path) end
+  end
+  local serverFile = fs.combine(TARGET, "System Folder/Update Server")
+  if not fs.exists(serverFile) or (readFile(serverFile) or ""):find("YOUR_USER", 1, true) then
+    pcall(writeFile, serverFile, server .. "\n")
+  end
+  fs.delete(NEW_DIR)
+  say("")
+  say("System updated to " .. manifest.version .. " (build " .. manifest.build .. ").")
+  say("The computer will restart now.")
+  waitKey()
+  os.reboot()
+end
+
+local ok, err = pcall(main)
+if not ok then
+  print("")
+  print(tostring(err))
+  waitKey()
+end

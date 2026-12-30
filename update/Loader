@@ -1,0 +1,248 @@
+local a,b,c=string.byte,string.char,math.floor;local d=table.concat;local e={}do local f="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"for g=1,64 do e[a(f,g)]=g-1 end end;local function h(i)i=i:gsub("[^%w%+/]","")local j,k,l={},{},0;for g=1,#i,4 do local f,m,n,o=a(i,g,g+3)local p=e[f]*262144+e[m]*4096+(n and e[n]*64 or 0)+(o and e[o]or 0)l=l+1;if o then k[l]=b(c(p/65536),c(p/256)%256,p%256)elseif n then k[l]=b(c(p/65536),c(p/256)%256)else k[l]=b(c(p/65536))end;if l==1024 then j[#j+1]=d(k,"",1,l)l=0 end end;if l>0 then j[#j+1]=d(k,"",1,l)end;return d(j)end;local q={}for g=0,32 do q[g]=2^g end;local r={3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258}local s={0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0}local t={1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577}local u={0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13}local v={16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15}local w={}for g=0,255 do w[g]=b(g)end;local function x(y,l,z)z=z or 0;local A,B,C={},{},{}for D=0,15 do A[D]=0 end;for E=0,l-1 do local F=y[z+E]A[F]=A[F]+1 end;C[1]=0;for D=1,14 do C[D+1]=C[D]+A[D]end;for E=0,l-1 do local F=y[z+E]if F~=0 then B[C[F]]=E;C[F]=C[F]+1 end end;return{count=A,symbol=B}end;local G,H;local function I()if not G then local F={}for g=0,143 do F[g]=8 end;for g=144,255 do F[g]=9 end;for g=256,279 do F[g]=7 end;for g=280,287 do F[g]=8 end;G=x(F,288)local o={}for g=0,29 do o[g]=5 end;H=x(o,30)end;return G,H end;local function J(K)local L,M,N=1,0,0;local k,l={},0;local j,O,P={},"",0;local Q=8192;local function R()local S=d(k,"",1,l)j[#j+1]=S;O=O..S;P=P+l;l=0 end;local function T(U)local V=M;while N<U do local m=a(K,L)if not m then error("unexpected end of compressed data",0)end;L=L+1;V=V+m*q[N]N=N+8 end;M=c(V/q[U])N=N-U;return V%q[U]end;local function W(X)local A,B=X.count,X.symbol;local Y,Z,_=0,0,0;for D=1,15 do Y=Y+T(1)local n=A[D]if Y-n<Z then return B[_+Y-Z]end;_=_+n;Z=(Z+n)*2;Y=Y*2 end;error("invalid Huffman code",0)end;local function a0(a1,a2)while true do local E=W(a1)if E<256 then l=l+1;k[l]=w[E]if l==Q then R()end elseif E==256 then return else E=E-256;if not r[E]then error("invalid length symbol",0)end;local D=r[E]+T(s[E])local a3=W(a2)+1;if not t[a3]then error("invalid distance symbol",0)end;local a4=t[a3]+T(u[a3])if a4>P+l then error("distance too far back",0)end;for a5=1,D do l=l+1;local a6=l-a4;if a6>0 then k[l]=k[a6]else k[l]=w[a(O,P+a6)]end;if l==Q then R()end end end end end;local function a7()local a8,a9,aa=T(5)+257,T(5)+1,T(4)+4;local y={}for g=0,18 do y[g]=0 end;for g=1,aa do y[v[g]]=T(3)end;local ab=x(y,19)local ac=0;while ac<a8+a9 do local E=W(ab)if E<16 then y[ac]=E;ac=ac+1 else local ad,ae=0,0;if E==16 then ad=y[ac-1]ae=3+T(2)elseif E==17 then ae=3+T(3)else ae=11+T(7)end;for a5=1,ae do y[ac]=ad;ac=ac+1 end end end;return x(y,a8,0),x(y,a9,a8)end;local af;repeat af=T(1)local ag=T(2)if ag==0 then M,N=0,0;local D=a(K,L)+a(K,L+1)*256;L=L+4;for g=0,D-1 do l=l+1;k[l]=w[a(K,L+g)]if l==Q then R()end end;L=L+D elseif ag==1 then a0(I())elseif ag==2 then a0(a7())else error("invalid block type",0)end until af==1;if l>0 then j[#j+1]=d(k,"",1,l)end;return d(j)end;local function ah(S)local f,m=1,0;for g=1,#S do f=(f+a(S,g))%65521;m=(m+f)%65521 end;return m*65536+f end;local ai=_ENV or getfenv()local function aj(ak,al,am)local an,ao;if type(loadstring)=="function"and type(setfenv)=="function"then an,ao=loadstring(ak,"@"..al)if an then setfenv(an,am or ai)end else an,ao=load(ak,"@"..al,"t",am or ai)end;return an,ao end
+local bootUI = {}
+do
+local logo = {
+"LLLLLLLLLLLLLLLLLLLL",
+"LWWWWLLLLLLLLLLLLLLL",
+"LWGGGGGGGGGGGGGGGGGL",
+"LGGGGGGGGGGGGGGGGGGL",
+"LGGGKKKKGGGGKKKKGGGL",
+"LGGGKKKKGGGGKKKKGGGL",
+"LGGGKKKKGGGGKKKKGGGL",
+"LGGGGGGGGGGGGGGGGGGL",
+"LGGGGGGGGGGGGGGGGGGL",
+"LGGGGGGGGGGKKKGGGGGL",
+"LGGGGGGGGGGKKKGGGGGL",
+"LGGGGGGGGGGGGGGGGGGL",
+"LGGGGGGGGGGGGGGGGGGL",
+"LGGGGGGGGGGGGGGGGGGL",
+"LLLLLLLLLLLLLLLLLLLL",
+}
+local palette = {
+["L"] = colors.lime,
+["G"] = colors.green,
+["K"] = colors.black,
+["W"] = colors.white,
+}
+local exts = {
+{ "S", colors.blue },
+{ "G", colors.lightBlue },
+{ "W", colors.cyan },
+{ "V", colors.green },
+{ "F", colors.orange },
+{ "D", colors.purple },
+{ "A", colors.red },
+{ "N", colors.yellow },
+}
+local function readSoundLevel()
+local lv = 5
+if fs.exists("/.slimeos/prefs.tbl") and not fs.isDir("/.slimeos/prefs.tbl") then
+local f = fs.open("/.slimeos/prefs.tbl", "r")
+if f then
+local s = f.readAll() or ""
+f.close()
+local n = tonumber(s:match("soundLevel%s*=%s*(%d+)"))
+if n then lv = n end
+end
+end
+return lv
+end
+function bootUI.chime()
+local lv = readSoundLevel()
+if lv <= 0 then return end
+local vol = math.max(0.4, math.min(1.5, (lv / 7) * 1.4))
+for _, name in ipairs(peripheral.getNames()) do
+local ok, ptype = pcall(peripheral.getType, name)
+if ok and ptype == "speaker" then
+pcall(peripheral.call, name, "playNote", "bass", vol, 0)
+pcall(peripheral.call, name, "playNote", "harp", vol, 12)
+pcall(peripheral.call, name, "playNote", "pling", vol, 16)
+pcall(peripheral.call, name, "playNote", "pling", vol, 19)
+pcall(peripheral.call, name, "playNote", "chime", vol * 0.85, 24)
+end
+end
+end
+local function drawLogo(ox, oy)
+for cy = 0, 4 do
+for cx = 0, 9 do
+local p, cnt = {}, {}
+for py = 0, 2 do
+for px = 0, 1 do
+local ch = logo[cy * 3 + py + 1]:sub(cx * 2 + px + 1, cx * 2 + px + 1)
+local col = palette[ch] or colors.lime
+p[#p + 1] = col
+cnt[col] = (cnt[col] or 0) + 1
+end
+end
+local first, second
+for i = 1, 6 do
+local v = p[i]
+if not first or cnt[v] > cnt[first] then
+if v ~= first then second = first; first = v end
+elseif v ~= first and (not second or cnt[v] > cnt[second]) then
+second = v
+end
+end
+for i = 1, 6 do
+if p[i] ~= first and p[i] ~= second then p[i] = first end
+end
+local br, fg, z = p[6], p[6], 0
+for i = 1, 5 do
+if p[i] ~= br then fg = p[i]; z = z + q[i - 1] end
+end
+term.setCursorPos(ox + cx, oy + cy)
+term.setTextColor(fg)
+term.setBackgroundColor(br)
+term.write(b(128 + z))
+end
+end
+end
+local function fillRect(x, y, w, h, bg, fg, ch)
+term.setBackgroundColor(bg)
+if fg then term.setTextColor(fg) end
+local line = string.rep(ch or " ", w)
+for row = 0, h - 1 do
+term.setCursorPos(x, y + row)
+term.write(line)
+end
+end
+local drawnBg = false
+local termW, termH = 51, 19
+local cardX, cardY, cardW, cardH = 1, 1, 36, 12
+function bootUI.draw(progress, status, extCount)
+if not drawnBg then
+termW, termH = term.getSize()
+if term.setCursorBlink then term.setCursorBlink(false) end
+cardW = math.min(termW - 2, 46)
+cardH = math.min(termH - 2, 16)
+cardX = math.max(1, c((termW - cardW) / 2) + 1)
+cardY = math.max(1, c((termH - cardH) / 2) + 1)
+drawnBg = true
+fillRect(1, 1, termW, termH, colors.lightGray, colors.gray, " ")
+fillRect(cardX + 1, cardY + 1, cardW, cardH, colors.gray)
+fillRect(cardX, cardY, cardW, cardH, colors.white)
+fillRect(cardX, cardY, cardW, 1, colors.blue, colors.white, " ")
+local hdr = "SlimeOS 2.0"
+if cardW >= #hdr + 4 then
+term.setCursorPos(cardX + c((cardW - #hdr) / 2), cardY)
+term.setTextColor(colors.white)
+term.setBackgroundColor(colors.blue)
+term.write(hdr)
+end
+if cardH >= 13 then
+drawLogo(cardX + c((cardW - 10) / 2), cardY + 2)
+end
+local title = "Welcome to SlimeOS"
+local ty = cardY + (cardH >= 13 and 8 or 3)
+term.setCursorPos(cardX + math.max(1, c((cardW - #title) / 2)), ty)
+term.setTextColor(colors.black)
+term.setBackgroundColor(colors.white)
+term.write(title)
+if cardH >= 15 then
+local sub = "Release 2.0"
+term.setCursorPos(cardX + math.max(1, c((cardW - #sub) / 2)), ty + 1)
+term.setTextColor(colors.gray)
+term.write(sub)
+end
+end
+local barW = math.max(10, cardW - 6)
+local barX = cardX + c((cardW - barW) / 2)
+local barY = cardY + cardH - 4
+local pct = math.max(0, math.min(1, progress or 0))
+local filled = c(barW * pct + 0.5)
+term.setCursorPos(barX, barY)
+if filled > 0 then
+term.setBackgroundColor(colors.blue)
+term.setTextColor(colors.lightBlue)
+term.write(string.rep(" ", filled))
+end
+if filled < barW then
+term.setBackgroundColor(colors.lightGray)
+term.setTextColor(colors.gray)
+term.write(string.rep(" ", barW - filled))
+end
+local st = tostring(status or "Starting Up..."):sub(1, cardW - 4)
+term.setCursorPos(cardX + 1, barY + 1)
+term.setBackgroundColor(colors.white)
+term.setTextColor(colors.gray)
+local leftPad = c(((cardW - 2) - #st) / 2)
+term.write(string.rep(" ", leftPad) .. st .. string.rep(" ", math.max(0, (cardW - 2) - leftPad - #st)))
+if extCount and extCount > 0 then
+local shown = math.min(#exts, extCount)
+local ey = (termH >= cardY + cardH + 2) and (termH - 1) or (cardY + cardH - 1)
+for i = 1, shown do
+local ex = cardX + 2 + (i - 1) * 3
+if ex + 1 < cardX + cardW - 1 then
+term.setCursorPos(ex, ey)
+term.setBackgroundColor(exts[i][2])
+term.setTextColor(colors.white)
+term.write(" " .. exts[i][1])
+end
+end
+end
+end
+end
+local function ap()os.queueEvent("slimeos_boot")os.pullEvent("slimeos_boot")end
+if fs.exists("/.slimeos/update/previous") and not fs.exists("/.slimeos/update/journal") then
+pcall(fs.delete, "/.slimeos/update/previous")
+end
+local function isFloppyDir(dir)
+dir = fs.combine("", dir or "")
+if dir == "" then return false end
+for _, name in ipairs(peripheral.getNames()) do
+local ok, ptype = pcall(peripheral.getType, name)
+if ok and ptype == "drive" then
+local okMount, mount = pcall(disk.getMountPath, name)
+if okMount and type(mount) == "string" and mount ~= "" then
+mount = fs.combine("", mount)
+if dir == mount or dir:sub(1, #mount + 1) == mount .. "/" then return true end
+end
+end
+end
+return false
+end
+local aq = shell.getRunningProgram() or "SlimeOS.lua"
+local ar = fs.getDir(aq)
+if isFloppyDir(ar) then
+printError("SlimeOS Desktop can only start from the computer's drive, not from a floppy disk.")
+printError("Install it on this computer with SlimeOS_Desktop_Installer.lua.")
+return
+end
+bootUI.chime()
+bootUI.draw(0.05, "Starting Up...", 0)
+local as = loadfile
+bootUI.draw(0.15, "Loading System...", 1)
+local at=fs.combine(ar,"System Folder/System")local au,av=as(at,"t",_ENV or getfenv())if not au then error("Cannot load SlimeOS System pack: "..tostring(av),0)end;local aw,ax=pcall(au)au=nil;if type(collectgarbage)=="function"then collectgarbage("collect")end;if not aw or type(ax)~="table"then error("SlimeOS System pack is damaged: "..tostring(ax),0)end
+bootUI.draw(0.25, "Loading Finder...", 2)
+local ay=fs.combine(ar,"System Folder/Finder")local az,aA=as(ay,"t",_ENV or getfenv())if not az then error("Cannot load SlimeOS Finder: "..tostring(aA),0)end;local aB,aC=pcall(az)az=nil;if not aB or type(aC)~="table"then error("SlimeOS Finder is damaged: "..tostring(aC),0)end;for a5,aD in ipairs(aC)do ax[#ax+1]=aD end;aC=nil;local aE,aF={},0;for a5,aD in ipairs(ax)do if type(aD)~="table"or type(aD[1])~="string"or type(aD[2])~="number"or type(aD[3])~="number"or type(aD[4])~="string"or aE[aD[1]]then error("Invalid entry in SlimeOS System pack",0)end;aE[aD[1]]=aD;if aD[1]:match("^%.slimeos/lib/")then aF=aF+1 end end;if aF==0 then error("SlimeOS System pack has no libraries",0)end
+local totalLibs=aF
+local function aG(aD)if not aD or type(aD[4])~="string"then return nil,"Missing packed system component"end;local aH=aD[4]aD[4]=nil;local ak=J(h(aH))aH=nil;if#ak~=aD[2]or ah(ak)~=aD[3]then return nil,"Checksum mismatch: "..aD[1]end;return ak end
+local aI=ai.loadfile or as;local aJ
+aJ=function(aK,aL,am)
+local aM=tostring(aK):gsub("^/+","")
+local aN=aM:find("%.slimeos/lib/")
+local aO=aN and aM:sub(aN)or nil
+local aD=aO and aE[aO]
+if aD and aD[4]then
+local ak,aP=aG(aD)
+if not ak then return nil,aP end
+local an,ao=aj(ak,aK,am or ai)
+ak=nil
+if not an then return nil,ao end
+aE[aO]=nil
+aF=aF-1
+local doneLibs=totalLibs-aF
+local libLabel=aO:match("([^/]+)%.lua$")or"module"
+bootUI.draw(0.25+0.70*(doneLibs/totalLibs),"Loading "..libLabel.."...",2+c(doneLibs/3))
+if doneLibs%4==0 or aF<=0 then ap()end
+if aF<=0 then
+bootUI.draw(1,"Welcome to SlimeOS",8)
+if type(sleep)=="function"then sleep(0.15)end
+ai.loadfile=aI;ax=nil;aE=nil;aJ=nil
+if type(collectgarbage)=="function"then collectgarbage("collect")end
+end
+return an
+end
+return as(aK,aL,am)
+end
+local aQ=aE["SlimeOS.lua"]local aR,aS=aG(aQ)if not aR then error(aS,0)end;local aT,aU=aj(aR,aq,ai)aR=nil;aE["SlimeOS.lua"]=nil;if not aT then error(aU,0)end;ai.loadfile=aJ;local aV,aW=xpcall(aT,debug.traceback)ai.loadfile=aI;if not aV then error(aW,0)end
