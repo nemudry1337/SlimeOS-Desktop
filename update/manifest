@@ -1,9 +1,9 @@
 slimeos-update 1
-build 80
+build 81
 version Release 2.0
 date 2026-12-30
 file Finder 7577 1325131502
 file Imagewriter 1475 2720265229
 file Updater 10830 925840463
-file System 80842 4091446302
+file System 80905 3858475729
 file Loader 12337 4209462319
